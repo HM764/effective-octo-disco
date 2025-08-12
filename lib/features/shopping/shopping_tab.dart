@@ -1,62 +1,38 @@
-part of app;
+import 'package:flutter/material.dart';
+import '../../data/models.dart';
 
-Widget shoppingTab(_HomeState s, BuildContext context, String Function(String) t) {
+class ShoppingTab extends StatelessWidget {
+  final List<RecipeModel> recipes;
+  final AppUnits units;
+  const ShoppingTab({Key? key, required this.recipes, required this.units}) : super(key: key);
 
-    final Map<String, Map<String, num>> totals = <String, Map<String, num>>{};
-    for (final PlanEntry e in s._plan) {
-      final RecipeModel r = recipeById(e.recipeId);
-      for (final Ingredient ing in r.ingredients) {
-        final String key = unitLabel(ing.unit, widget.settings.units);
-        totals.putIfAbsent(key, () => <String, num>{});
-        final num convertedQty = convertQty(
-          ing.qty,
-          ing.unit,
-          widget.settings.units,
-        );
-        totals[key]![ing.name] = (totals[key]![ing.name] ?? 0) + convertedQty;
+  @override
+  Widget build(BuildContext context) {
+    // Aggregate ingredients by name+unit
+    final Map<String, num> totals = {};
+    for (final r in recipes) {
+      for (final ing in r.ingredients) {
+        final key = '${ing.name}|${ing.unit}';
+        totals[key] = (totals[key] ?? 0) + ing.qty;
       }
     }
 
-    return Padding(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          Text(
-            t('shopping'),
-            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-          ),
-          const SizedBox(height: 8),
-          if (totals.isEmpty) Text(t('no_meals')),
-          if (totals.isNotEmpty)
-            Expanded(
-              child: ListView(
-                children: totals.entries.map<Widget>((
-                  MapEntry<String, Map<String, num>> byUnit,
-                ) {
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      Text(
-                        byUnit.key,
-                        style: const TextStyle(fontWeight: FontWeight.bold),
-                      ),
-                      ...byUnit.value.entries.map<Widget>(
-                        (MapEntry<String, num> e) => ListTile(
-                          title: Text(e.key),
-                          trailing: Text(fmt(e.value)),
-                        ),
-                      ),
-                      const Divider(),
-                    ],
-                  );
-                }).toList(),
-              ),
-            ),
-          const SizedBox(height: 8),
-          Text(t('price_demo')),
-        ],
-      ),
+    final entries = totals.entries.toList()
+      ..sort((a, b) => a.key.compareTo(b.key));
+
+    return ListView.separated(
+      itemCount: entries.length,
+      separatorBuilder: (_, __) => const Divider(height: 1),
+      itemBuilder: (context, i) {
+        final e = entries[i];
+        final parts = e.key.split('|');
+        final name = parts[0];
+        final unit = parts[1];
+        return ListTile(
+          title: Text(name),
+          trailing: Text('${e.value} $unit'),
+        );
+      },
     );
-  
+  }
 }
