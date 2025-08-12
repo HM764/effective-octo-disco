@@ -1,195 +1,330 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
-import 'l10n/i18n.dart';
-import 'data/models.dart';
-import 'data/sample_data.dart';
-import 'features/recipes/recipes_tab.dart';
-import 'features/planner/planner_tab.dart';
-import 'features/cooking/cooking_tab.dart';
-import 'features/shopping/shopping_tab.dart';
 
-void main() {
-  runApp(const RecipeManagerApp());
-}
+void main() => runApp(const RecipeApp());
 
-class RecipeManagerApp extends StatelessWidget {
-  const RecipeManagerApp({Key? key}) : super(key: key);
-
+class RecipeApp extends StatelessWidget {
+  const RecipeApp({super.key});
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Recipe Manager',
-      theme: ThemeData(
-        useMaterial3: false,
-        primarySwatch: Colors.teal,
-      ),
-      home: const Home(),
+      title: 'Recipes',
+      theme: ThemeData(useMaterial3: true, colorSchemeSeed: Colors.teal),
+      home: const HomeScreen(),
     );
   }
 }
 
-class Home extends StatefulWidget {
-  const Home({Key? key}) : super(key: key);
-
-  @override
-  State<Home> createState() => _HomeState();
+class Ingredient {
+  final String name;
+  final num qty;
+  final String unit;
+  Ingredient(this.name, this.qty, this.unit);
 }
 
-class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
-  AppLanguage language = AppLanguage.en;
-  AppUnits units = AppUnits.metric;
+class Recipe {
+  final String id;
+  final String title;
+  final List<Ingredient> ingredients;
+  final List<String> steps;
+  final int prepMin;
+  final int cookMin;
+  Recipe({
+    required this.id,
+    required this.title,
+    required this.ingredients,
+    required this.steps,
+    required this.prepMin,
+    required this.cookMin,
+  });
+}
 
-  late TabController _tab;
-  RecipeModel? _currentRecipe;
+class HomeScreen extends StatefulWidget {
+  const HomeScreen({super.key});
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
+  late final TabController _tab = TabController(length: 4, vsync: this);
+  final List<Recipe> _recipes = _sampleRecipes;
+  final List<String> _planner = []; // list of recipe ids in the plan
+  Recipe? _current;
 
   @override
   void initState() {
     super.initState();
-    _tab = TabController(length: 4, vsync: this);
-  }
-
-  @override
-  void dispose() {
-    _tab.dispose();
-    super.dispose();
-  }
-
-  void _setCurrentRecipe(RecipeModel? r) {
-    setState(() => _currentRecipe = r);
+    _current = _recipes.first;
   }
 
   @override
   Widget build(BuildContext context) {
-    String Function(String) t = (k) => i18n[language]![k] ?? k;
-
     return Scaffold(
       appBar: AppBar(
-        title: Text(t('app_title')),
+        title: const Text('Recipe Manager'),
         bottom: TabBar(
           controller: _tab,
           tabs: const [
-            Tab(text: 'Recipes', icon: Icon(Icons.book)),
-            Tab(text: 'Planner', icon: Icon(Icons.calendar_today)),
+            Tab(text: 'Recipes', icon: Icon(Icons.menu_book)),
+            Tab(text: 'Planner', icon: Icon(Icons.event_note)),
             Tab(text: 'Cooking', icon: Icon(Icons.soup_kitchen)),
             Tab(text: 'Shopping', icon: Icon(Icons.shopping_cart)),
           ],
         ),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.settings),
-            onPressed: () => showDialog(
-              context: context,
-              builder: (_) => _SettingsDialog(
-                language: language,
-                units: units,
-                onChanged: (lang, un) => setState(() {
-                  language = lang;
-                  units = un;
-                }),
-              ),
-            ),
-          )
-        ],
       ),
       body: TabBarView(
         controller: _tab,
         children: [
-          RecipesTab(
-            recipes: sampleRecipes,
-            onOpen: (r) {
-              _setCurrentRecipe(r);
-              _tab.animateTo(2);
-            },
-          ),
-          PlannerTab(
-            recipes: sampleRecipes,
-            t: t,
-          ),
-          CookingTab(
-            recipe: _currentRecipe ?? sampleRecipes.first,
-            t: t,
-          ),
-          ShoppingTab(recipes: sampleRecipes, units: units),
+          _recipesTab(),
+          _plannerTab(),
+          _cookingTab(),
+          _shoppingTab(),
         ],
       ),
     );
   }
-}
 
-class _SettingsDialog extends StatefulWidget {
-  final AppLanguage language;
-  final AppUnits units;
-  final void Function(AppLanguage, AppUnits) onChanged;
-  const _SettingsDialog({Key? key, required this.language, required this.units, required this.onChanged}) : super(key: key);
-
-  @override
-  State<_SettingsDialog> createState() => _SettingsDialogState();
-}
-
-class _SettingsDialogState extends State<_SettingsDialog> {
-  late AppLanguage language;
-  late AppUnits units;
-
-  @override
-  void initState() {
-    super.initState();
-    language = widget.language;
-    units = widget.units;
+  Widget _recipesTab() {
+    return ListView.builder(
+      itemCount: _recipes.length,
+      itemBuilder: (_, i) {
+        final r = _recipes[i];
+        final inPlan = _planner.contains(r.id);
+        return ListTile(
+          title: Text(r.title),
+          subtitle: Text('${r.ingredients.length} ingredients • ${r.prepMin + r.cookMin} min'),
+          trailing: IconButton(
+            icon: Icon(inPlan ? Icons.check_circle : Icons.add_circle_outline),
+            onPressed: () => setState(() {
+              if (inPlan) {
+                _planner.remove(r.id);
+              } else {
+                _planner.add(r.id);
+              }
+            }),
+          ),
+          onTap: () => _showRecipe(r),
+        );
+      },
+    );
   }
 
-  @override
-  Widget build(BuildContext context) {
-    String Function(String) t = (k) => i18n[language]![k] ?? k;
+  void _showRecipe(Recipe r) {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => DraggableScrollableSheet(
+        expand: false,
+        builder: (_, ctrl) => SingleChildScrollView(
+          controller: ctrl,
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(child: Text(r.title, style: Theme.of(context).textTheme.titleLarge)),
+                  FilledButton.icon(
+                    onPressed: () {
+                      setState(() {
+                        if (_planner.contains(r.id)) {
+                          _planner.remove(r.id);
+                        } else {
+                          _planner.add(r.id);
+                        }
+                      });
+                      Navigator.pop(context);
+                      _tab.animateTo(1);
+                    },
+                    icon: const Icon(Icons.event_available),
+                    label: Text(_planner.contains(r.id) ? 'Remove from plan' : 'Add to plan'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              Text('Ingredients', style: Theme.of(context).textTheme.titleMedium),
+              const SizedBox(height: 8),
+              ...r.ingredients.map((e) => Text('• ${e.qty} ${e.unit} ${e.name}')),
+              const SizedBox(height: 16),
+              Text('Steps', style: Theme.of(context).textTheme.titleMedium),
+              const SizedBox(height: 8),
+              ...r.steps.asMap().entries.map((e) => Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Text('${e.key + 1}. ${e.value}'),
+              )),
+              const SizedBox(height: 24),
+              FilledButton.icon(
+                onPressed: () {
+                  setState(() => _current = r);
+                  Navigator.pop(context);
+                  _tab.animateTo(2);
+                },
+                icon: const Icon(Icons.play_arrow),
+                label: const Text('Start cooking'),
+              )
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 
-    return AlertDialog(
-      title: Text(t('settings')),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
+  Widget _plannerTab() {
+    if (_planner.isEmpty) {
+      return const Center(child: Text('No recipes in your plan yet.'));
+    }
+    final list = _recipes.where((r) => _planner.contains(r.id)).toList();
+    return ListView.builder(
+      itemCount: list.length,
+      itemBuilder: (_, i) {
+        final r = list[i];
+        return ListTile(
+          title: Text(r.title),
+          subtitle: Text('${r.ingredients.length} items'),
+          trailing: IconButton(
+            icon: const Icon(Icons.delete_outline),
+            onPressed: () => setState(() => _planner.remove(r.id)),
+          ),
+          onTap: () => _showRecipe(r),
+        );
+      },
+    );
+  }
+
+  // Simple per-step timer manager for the Cooking tab
+  Timer? _ticker;
+  int _remaining = 0;
+  int? _stepIndex;
+
+  void _startTimer(int seconds, int stepIndex) {
+    _ticker?.cancel();
+    setState(() {
+      _remaining = seconds;
+      _stepIndex = stepIndex;
+    });
+    _ticker = Timer.periodic(const Duration(seconds: 1), (t) {
+      if (_remaining <= 1) {
+        t.cancel();
+        setState(() => _remaining = 0);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Timer done')),
+        );
+      } else {
+        setState(() => _remaining -= 1);
+      }
+    });
+  }
+
+  Widget _cookingTab() {
+    final r = _current ?? _recipes.first;
+    return Padding(
+      padding: const EdgeInsets.all(16),
+      child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(t('language'), style: const TextStyle(fontWeight: FontWeight.bold)),
+          Text(r.title, style: Theme.of(context).textTheme.titleLarge),
           const SizedBox(height: 8),
-          Wrap(spacing: 8, children: [
-            ChoiceChip(
-              label: Text(i18n[AppLanguage.en]!['english']!),
-              selected: language == AppLanguage.en,
-              onSelected: (_) => setState(() => language = AppLanguage.en),
+          Expanded(
+            child: ListView.builder(
+              itemCount: r.steps.length,
+              itemBuilder: (_, i) {
+                final stepTxt = r.steps[i];
+                final isActive = _stepIndex == i && _remaining > 0;
+                return Card(
+                  child: ListTile(
+                    title: Text('${i + 1}. $stepTxt'),
+                    subtitle: isActive ? Text('Timer: $_remaining s') : null,
+                    trailing: IconButton(
+                      icon: Icon(isActive ? Icons.stop : Icons.timer),
+                      onPressed: () {
+                        if (isActive) {
+                          setState(() {
+                            _remaining = 0;
+                            _stepIndex = null;
+                          });
+                          _ticker?.cancel();
+                        } else {
+                          _startTimer(60, i); // default 60s quick timer
+                        }
+                      },
+                    ),
+                  ),
+                );
+              },
             ),
-            ChoiceChip(
-              label: Text(i18n[AppLanguage.es]!['spanish']!),
-              selected: language == AppLanguage.es,
-              onSelected: (_) => setState(() => language = AppLanguage.es),
-            ),
-          ]),
-          const SizedBox(height: 16),
-          Text(t('units'), style: const TextStyle(fontWeight: FontWeight.bold)),
-          const SizedBox(height: 8),
-          Wrap(spacing: 8, children: [
-            ChoiceChip(
-              label: Text(i18n[language]!['metric']!),
-              selected: units == AppUnits.metric,
-              onSelected: (_) => setState(() => units = AppUnits.metric),
-            ),
-            ChoiceChip(
-              label: Text(i18n[language]!['imperial']!),
-              selected: units == AppUnits.imperial,
-              onSelected: (_) => setState(() => units = AppUnits.imperial),
-            ),
-          ]),
+          ),
         ],
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: Text(i18n[language]!['cancel']!),
-        ),
-        FilledButton(
-          onPressed: () {
-            widget.onChanged(language, units);
-            Navigator.pop(context);
-          },
-          child: Text(i18n[language]!['save']!),
-        )
-      ],
+    );
+  }
+
+  Widget _shoppingTab() {
+    final used = _recipes.where((r) => _planner.contains(r.id)).toList();
+    final Map<String, num> totals = {};
+    for (final r in used) {
+      for (final ing in r.ingredients) {
+        final key = '${ing.unit}|${ing.name}';
+        totals[key] = (totals[key] ?? 0) + ing.qty;
+      }
+    }
+    if (totals.isEmpty) {
+      return const Center(child: Text('Your shopping list is empty.'));
+    }
+    final entries = totals.entries.toList()..sort((a,b) => a.key.compareTo(b.key));
+    return ListView.builder(
+      itemCount: entries.length,
+      itemBuilder: (_, i) {
+        final parts = entries[i].key.split('|');
+        final unit = parts[0];
+        final name = parts[1];
+        final qty = entries[i].value;
+        return ListTile(
+          title: Text(name),
+          trailing: Text('$qty $unit'),
+        );
+      },
     );
   }
 }
+
+final List<Recipe> _sampleRecipes = [
+  Recipe(
+    id: '1',
+    title: 'Lemon Salmon Traybake',
+    ingredients: [
+      Ingredient('salmon fillets', 2, 'unit'),
+      Ingredient('asparagus', 250, 'g'),
+      Ingredient('lemon', 1, 'unit'),
+      Ingredient('olive oil', 2, 'tbsp'),
+      Ingredient('salt', 1, 'tsp'),
+      Ingredient('pepper', 0.5, 'tsp'),
+    ],
+    steps: [
+      'Preheat oven to 200°C (390°F).',
+      'Place salmon and asparagus on a tray.',
+      'Drizzle with oil, season, top with lemon.',
+      'Bake ~15 minutes. Rest and serve.',
+    ],
+    prepMin: 10,
+    cookMin: 15,
+  ),
+  Recipe(
+    id: '2',
+    title: 'Veggie Omelette',
+    ingredients: [
+      Ingredient('eggs', 6, 'unit'),
+      Ingredient('milk', 60, 'ml'),
+      Ingredient('mixed veg (chopped)', 150, 'g'),
+      Ingredient('salt', 0.5, 'tsp'),
+      Ingredient('pepper', 0.25, 'tsp'),
+      Ingredient('butter', 1, 'tbsp'),
+    ],
+    steps: [
+      'Beat the eggs with milk.',
+      'Sauté chopped veggies in butter.',
+      'Pour eggs, cook gently, fold and serve.',
+    ],
+    prepMin: 8,
+    cookMin: 10,
+  ),
+];

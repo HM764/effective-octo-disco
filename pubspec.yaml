@@ -1,9 +1,9 @@
 name: recipe_manager_app
-description: A recipe collection, meal planning, cooking steps, and shopping list app.
+description: Minimal Zapp-ready build for recipe manager (list, planner, cooking timers, shopping list)
 publish_to: "none"
 
 environment:
-  sdk: ">=2.19.0 <3.0.0"
+  sdk: ">=2.17.0 <3.0.0"
 
 dependencies:
   flutter:
